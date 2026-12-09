@@ -140,6 +140,7 @@ public:
     int configureMFC(const std::shared_ptr<ResourceManager>& rm, struct pal_stream_attributes &sAttr,
             struct pal_device &dAttr, const std::vector<int> &pcmDevIds, const char* intf);
     void setPmQosMixerCtl(pmQosVote vote);
+    int setLHDCBitWidthTKV(Stream *s, const std::vector<int> &devIds);
     int getCustomPayload(uint8_t **payload, size_t *payloadSize);
     int freeCustomPayload();
     virtual int open(Stream * s) = 0;

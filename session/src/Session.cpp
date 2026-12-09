@@ -72,6 +72,8 @@
 #include "SessionAgm.h"
 #include "SessionAlsaUtils.h"
 #include "SessionAlsaVoice.h"
+#include "Bluetooth.h"
+#include <agm/agm_api.h>
 
 #include <sstream>
 
@@ -890,6 +892,78 @@ int Session::setSlotMask(const std::shared_ptr<ResourceManager>& rm, struct pal_
 exit:
     if (tagConfig)
         free(tagConfig);
+    return status;
+}
+
+/*
+ * The LHDC graphs in Xiaomi's ACDB carry two modules tagged for the LHDC PCM
+ * format. Their BitWidth key must follow the bit width of the LHDC encoder,
+ * the way the stock PAL sets it when a stream starts on an LHDC A2DP device.
+ */
+#define TAG_LHDC_BITWIDTH       0xC000042
+#define TAG_LHDC_BITWIDTH_DPP   0xC000043
+
+int Session::setLHDCBitWidthTKV(Stream *s, const std::vector<int> &devIds)
+{
+    std::vector<std::shared_ptr<Device>> associatedDevices;
+    struct pal_media_config codecConfig = {};
+    uint32_t bitWidth = 0;
+    int status = 0;
+
+    if (!s || devIds.empty() || rxAifBackEnds.empty())
+        return 0;
+
+    status = s->getAssociatedDevices(associatedDevices);
+    if (status)
+        return 0;
+
+    for (auto &dev : associatedDevices) {
+        if (!dev || dev->getSndDeviceId() != PAL_DEVICE_OUT_BLUETOOTH_A2DP)
+            continue;
+        Bluetooth *bt = static_cast<Bluetooth *>(dev.get());
+        if (bt->getCodecFormat() != CODEC_TYPE_LHDC)
+            continue;
+        if (bt->getCodecConfig(&codecConfig) == 0)
+            bitWidth = codecConfig.bit_width;
+        break;
+    }
+    if (!bitWidth)
+        return 0;
+
+    for (uint32_t tag : {TAG_LHDC_BITWIDTH, TAG_LHDC_BITWIDTH_DPP}) {
+        uint32_t miid = 0;
+        for (auto &be : rxAifBackEnds) {
+            if (!SessionAlsaUtils::getModuleInstanceId(mixer, devIds.at(0),
+                    be.second.data(), tag, &miid) && miid)
+                break;
+            miid = 0;
+        }
+        if (!miid) {
+            PAL_DBG(LOG_TAG, "no LHDC module with tag 0x%x", tag);
+            continue;
+        }
+
+        std::vector<std::pair<int, int>> tkv = {{(int)BITWIDTH, (int)bitWidth}};
+        struct agm_tag_config *tagConfig = (struct agm_tag_config *)calloc(1,
+                sizeof(struct agm_tag_config) + tkv.size() * sizeof(struct agm_key_value));
+        if (!tagConfig)
+            return -ENOMEM;
+        SessionAlsaUtils::getTagMetadata(tag, tkv, tagConfig);
+
+        std::ostringstream ctlName;
+        ctlName << "PCM" << devIds.at(0) << " setParamTag";
+        struct mixer_ctl *ctl = mixer_get_ctl_by_name(mixer, ctlName.str().data());
+        if (!ctl) {
+            PAL_ERR(LOG_TAG, "Invalid mixer control: %s", ctlName.str().data());
+            free(tagConfig);
+            return -ENOENT;
+        }
+        status = mixer_ctl_set_array(ctl, tagConfig,
+                sizeof(struct agm_tag_config) + tkv.size() * sizeof(struct agm_key_value));
+        free(tagConfig);
+        PAL_INFO(LOG_TAG, "LHDC tag 0x%x miid 0x%x BitWidth %u, status %d",
+                tag, miid, bitWidth, status);
+    }
     return status;
 }
 

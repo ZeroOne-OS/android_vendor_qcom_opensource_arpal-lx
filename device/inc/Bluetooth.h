@@ -192,6 +192,7 @@ protected:
     int32_t configureI2sSdLine(void);
 public:
     int getCodecConfig(struct pal_media_config *config) override;
+    codec_format_t getCodecFormat() const { return codecFormat; }
     virtual ~Bluetooth();
 };
 

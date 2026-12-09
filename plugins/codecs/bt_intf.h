@@ -57,6 +57,7 @@ typedef enum {
     CODEC_TYPE_CELT           = 0x24000000u,
     CODEC_TYPE_APTX_AD        = 0x25000000u,
     CODEC_TYPE_APTX_AD_SPEECH = 0x26000000u,
+    CODEC_TYPE_LHDC           = 0x28000000u,
     CODEC_TYPE_LC3            = 0x2B000000u,
     CODEC_TYPE_PCM            = 0x1u,
     CODEC_TYPE_APTX_AD_QLEA   = 0x30000000u,
@@ -85,6 +86,7 @@ const std::map<uint32_t, std::string> btCodecFormatLUT {
     {CODEC_TYPE_PCM,              std::string{ "CODEC_TYPE_PCM"} },
     {CODEC_TYPE_APTX_AD_QLEA,     std::string{ "CODEC_TYPE_APTX_AD_QLEA"} },
     {CODEC_TYPE_APTX_AD_R4,     std::string{ "CODEC_TYPE_APTX_AD_R4"} },
+    {CODEC_TYPE_LHDC,             std::string{ "CODEC_TYPE_LHDC"} },
 };
 #endif
 
@@ -104,6 +106,7 @@ typedef enum {
 #define DEFAULT_SINK_LATENCY_LDAC       180
 #define DEFAULT_SINK_LATENCY_APTX       160
 #define DEFAULT_SINK_LATENCY_APTX_HD    180
+#define DEFAULT_SINK_LATENCY_LHDC       180
 #define DEFAULT_SINK_LATENCY            200
 
 /* encoder payload sent for BT device */

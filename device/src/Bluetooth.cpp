@@ -142,6 +142,7 @@ void Bluetooth::updateDeviceAttributes()
         break;
     case CODEC_TYPE_LDAC:
     case CODEC_TYPE_APTX_AD:
+    case CODEC_TYPE_LHDC:
         if (codecType == ENC &&
             (codecConfig.sample_rate == 44100 ||
              codecConfig.sample_rate == 48000))
@@ -173,6 +174,7 @@ bool Bluetooth::isPlaceholderEncoder()
         case CODEC_TYPE_LC3:
         case CODEC_TYPE_APTX_AD_QLEA:
         case CODEC_TYPE_APTX_AD_R4:
+        case CODEC_TYPE_LHDC:
             return false;
         case CODEC_TYPE_AAC:
             return isAbrEnabled ? false : true;
@@ -2374,6 +2376,9 @@ uint32_t BtA2dp::getLatency(uint32_t slatency)
             break;
         case CODEC_TYPE_APTX_HD:
             latency += (slatency == 0) ? DEFAULT_SINK_LATENCY_APTX_HD : slatency;
+            break;
+        case CODEC_TYPE_LHDC:
+            latency += (slatency == 0) ? DEFAULT_SINK_LATENCY_LHDC : slatency;
             break;
         case CODEC_TYPE_APTX_AD:
         case CODEC_TYPE_LC3:

@@ -1738,6 +1738,8 @@ int SessionAlsaCompress::start(Stream * s)
         default:
             break;
     }
+    if (sAttr.direction == PAL_AUDIO_OUTPUT)
+        setLHDCBitWidthTKV(s, compressDevIds);
     setInitialVolume();
     //Setting the device orientation during stream open
     if (PAL_DEVICE_OUT_SPEAKER == dAttr.id) {

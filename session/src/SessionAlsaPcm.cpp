@@ -2051,6 +2051,7 @@ pcm_start:
                     goto exit;
                 }
             }
+            setLHDCBitWidthTKV(s, pcmDevIds);
             setInitialVolume();
             memset(&lpm_info, 0, sizeof(struct disable_lpm_info));
             rm->getDisableLpmInfo(&lpm_info);

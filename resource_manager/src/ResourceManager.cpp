@@ -632,7 +632,8 @@ std::map<std::string, uint32_t> ResourceManager::btFmtTable = {
     MAKE_STRING_FROM_ENUM(CODEC_TYPE_LC3),
     MAKE_STRING_FROM_ENUM(CODEC_TYPE_PCM),
     MAKE_STRING_FROM_ENUM(CODEC_TYPE_APTX_AD_QLEA),
-    MAKE_STRING_FROM_ENUM(CODEC_TYPE_APTX_AD_R4)
+    MAKE_STRING_FROM_ENUM(CODEC_TYPE_APTX_AD_R4),
+    MAKE_STRING_FROM_ENUM(CODEC_TYPE_LHDC)
 };
 
 std::map<std::string, int> ResourceManager::spkrPosTable = {
