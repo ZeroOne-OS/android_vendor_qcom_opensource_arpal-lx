@@ -950,8 +950,14 @@ int Session::setLHDCBitWidthTKV(Stream *s, const std::vector<int> &devIds)
             return -ENOMEM;
         SessionAlsaUtils::getTagMetadata(tag, tkv, tagConfig);
 
+        std::shared_ptr<ResourceManager> rmHandle = ResourceManager::getInstance();
+        char *devName = rmHandle ? rmHandle->getDeviceNameFromID(devIds.at(0)) : nullptr;
         std::ostringstream ctlName;
-        ctlName << "PCM" << devIds.at(0) << " setParamTag";
+        if (devName) {
+            ctlName << devName << " setParamTag";
+        } else {
+            ctlName << "PCM" << devIds.at(0) << " setParamTag";
+        }
         struct mixer_ctl *ctl = mixer_get_ctl_by_name(mixer, ctlName.str().data());
         if (!ctl) {
             PAL_ERR(LOG_TAG, "Invalid mixer control: %s", ctlName.str().data());

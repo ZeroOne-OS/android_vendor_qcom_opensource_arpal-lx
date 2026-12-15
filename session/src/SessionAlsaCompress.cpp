@@ -1024,6 +1024,8 @@ int SessionAlsaCompress::connectSessionDevice(Stream* streamHandle, pal_stream_t
                     }
                 }
             }
+        } else {
+            setLHDCBitWidthTKV(streamHandle, compressDevIds);
         }
     }
 

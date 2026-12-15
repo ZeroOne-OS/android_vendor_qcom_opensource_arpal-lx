@@ -2810,6 +2810,7 @@ int SessionAlsaPcm::connectSessionDevice(Stream* streamHandle, pal_stream_type_t
                 }
             }
         } else {
+            setLHDCBitWidthTKV(streamHandle, (pcmDevIds.size() ? pcmDevIds : pcmDevRxIds));
             if (streamType == PAL_STREAM_SENSOR_PCM_RENDERER) {
                 // update sr/ch/bw in dAttr if virtual port is enabled
                 if (rm->activeGroupDevConfig) {
