@@ -2052,6 +2052,18 @@ pcm_start:
                 }
             }
             setLHDCBitWidthTKV(s, pcmDevIds);
+            if (!pcmDevIds.empty()) {
+                std::vector<std::shared_ptr<Device>> spkDevices;
+                if (s->getAssociatedDevices(spkDevices) == 0) {
+                    int pcmId = pcmDevIds.at(0);
+                    for (auto &dev : spkDevices) {
+                        if (dev && dev->getSndDeviceId() == PAL_DEVICE_OUT_SPEAKER) {
+                            dev->setParameter(PAL_PARAM_ID_SIA_RDC, &pcmId);
+                            break;
+                        }
+                    }
+                }
+            }
             setInitialVolume();
             memset(&lpm_info, 0, sizeof(struct disable_lpm_info));
             rm->getDisableLpmInfo(&lpm_info);

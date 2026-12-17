@@ -78,6 +78,7 @@
 #include <agm/agm_api.h>
 #include "spr_api.h"
 #include "apm_api.h"
+#include <cutils/properties.h>
 #include <tinyalsa/asoundlib.h>
 #include <sound/asound.h>
 
@@ -85,6 +86,13 @@
 static constexpr const char* const COMPRESS_SND_DEV_NAME_PREFIX = "COMPRESS";
 static constexpr const char* const PCM_SND_DEV_NAME_PREFIX = "PCM";
 static constexpr const char* const PCM_SND_VOICE_DEV_NAME_PREFIX = "VOICEMMODE";
+
+static bool useAcdbSpConfig()
+{
+    static const bool acdbOnly =
+            property_get_bool("ro.vendor.audio.spkr_prot.acdb_config", false);
+    return acdbOnly;
+}
 
 static const char *feCtrlNames[] = {
     " control",
@@ -544,7 +552,8 @@ int SessionAlsaUtils::open(Stream * streamHandle, std::shared_ptr<ResourceManage
 
         if (ResourceManager::isSpeakerProtectionEnabled) {
             PAL_DBG(LOG_TAG, "Speaker protection enabled");
-            if (be->first == PAL_DEVICE_OUT_SPEAKER) {
+            if (be->first == PAL_DEVICE_OUT_SPEAKER ||
+                (be->first == PAL_DEVICE_OUT_HANDSET && useAcdbSpConfig())) {
                 status = builder->populateCalKeyVector(streamHandle, deviceCKV,
                                 SPKR_PROT_ENABLE);
                 if (status != 0) {
@@ -1674,7 +1683,8 @@ int SessionAlsaUtils::open(Stream * streamHandle, std::shared_ptr<ResourceManage
     deviceCKV.clear();
     if (ResourceManager::isSpeakerProtectionEnabled) {
         PAL_DBG(LOG_TAG, "Speaker protection enabled");
-        if (rxBackEnds[0].first == PAL_DEVICE_OUT_SPEAKER) {
+        if (rxBackEnds[0].first == PAL_DEVICE_OUT_SPEAKER ||
+            (rxBackEnds[0].first == PAL_DEVICE_OUT_HANDSET && useAcdbSpConfig())) {
             status = builder->populateCalKeyVector(streamHandle, deviceCKV,
                             SPKR_PROT_ENABLE);
             if (status != 0) {
@@ -2500,6 +2510,15 @@ int SessionAlsaUtils::connectSessionDevice(Session* sess, Stream* streamHandle, 
     }
     status = mixer_ctl_set_enum_by_string(connectCtrl, aifBackEndsToConnect[0].second.data());
 
+    if (status == 0 && dAttr.id == PAL_DEVICE_OUT_SPEAKER &&
+        !pcmDevIds.empty() && useAcdbSpConfig()) {
+        std::shared_ptr<Device> spkDev = Device::getInstance(&dAttr, rmHandle);
+        if (spkDev) {
+            int pcmId = pcmDevIds.at(0);
+            spkDev->setParameter(PAL_PARAM_ID_SIA_RDC, &pcmId);
+        }
+    }
+
     if (PAL_STREAM_VOICE_CALL == streamType) {
         SessionAlsaVoice *voiceSession = dynamic_cast<SessionAlsaVoice *>(sess);
         if (!voiceSession) {
@@ -2709,7 +2728,8 @@ int SessionAlsaUtils::setupSessionDevice(Stream* streamHandle, pal_stream_type_t
 
     if (ResourceManager::isSpeakerProtectionEnabled) {
         PAL_DBG(LOG_TAG, "Speaker protection enabled");
-        if (aifBackEndsToConnect[0].first == PAL_DEVICE_OUT_SPEAKER) {
+        if (aifBackEndsToConnect[0].first == PAL_DEVICE_OUT_SPEAKER ||
+            (aifBackEndsToConnect[0].first == PAL_DEVICE_OUT_HANDSET && useAcdbSpConfig())) {
             status = builder->populateCalKeyVector(streamHandle, deviceCKV,
                             SPKR_PROT_ENABLE);
             if (status != 0) {

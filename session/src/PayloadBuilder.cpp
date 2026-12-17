@@ -32,6 +32,7 @@
  */
 
 #define LOG_TAG "PAL: PayloadBuilder"
+#include <cutils/properties.h>
 #include <agm/agm_api.h>
 #include <bt_intf.h>
 #include <bt_ble.h>
@@ -63,6 +64,25 @@
 #define CUSTOM_STEREO_NUM_OUT_CH 0x0002
 #define CUSTOM_STEREO_NUM_IN_CH 0x0002
 #define Q14_GAIN_ZERO_POINT_FIVE 0x2000
+
+/*
+ * Xiaomi ACDBs (both Awinic and SIA91xx on onyx) calibrate the speaker
+ * protection module using CKV 0x002D0000 (SP_Profile):
+ *   0 = Normal (media), 1 = Voice (speakerphone call), 2 = Bypass (handset).
+ * Without SP_Profile Bypass on PAL_DEVICE_OUT_HANDSET, SIA91xx units leave
+ * speaker-mode protection active on the earpiece during calls, causing crackle.
+ */
+static constexpr int SP_PROFILE = 0x002D0000;
+static constexpr int SP_PROFILE_NORMAL = 0;
+static constexpr int SP_PROFILE_VOICE = 1;
+static constexpr int SP_PROFILE_BYPASS = 2;
+
+static bool useAcdbSpConfig()
+{
+    static const bool acdbOnly =
+            property_get_bool("ro.vendor.audio.spkr_prot.acdb_config", false);
+    return acdbOnly;
+}
 #define CUSTOM_STEREO_CMD_PARAM_SIZE 24
 
 #define PARAM_ID_CONN_PROXY_STREAM_INFO   0x080013C3
@@ -3545,6 +3565,21 @@ int PayloadBuilder::populateCalKeyVector(Stream *s, std::vector <std::pair<int,i
                 else {
                     PAL_DBG(LOG_TAG, "Mono channel speaker");
                     ckv.push_back(std::make_pair(SPK_PRO_DEV_MAP, RIGHT_MONO));
+                }
+                if (useAcdbSpConfig()) {
+                    bool isCall = (sAttr.type == PAL_STREAM_VOICE_CALL ||
+                                   sAttr.type == PAL_STREAM_VOIP_RX);
+                    PAL_DBG(LOG_TAG, "speaker ckv: SP_Profile %s",
+                            isCall ? "Voice" : "Normal");
+                    ckv.push_back(std::make_pair(SP_PROFILE,
+                            isCall ? SP_PROFILE_VOICE : SP_PROFILE_NORMAL));
+                }
+                break;
+            } else if (dAttr.id == PAL_DEVICE_OUT_HANDSET && useAcdbSpConfig()) {
+                if (sAttr.type == PAL_STREAM_VOICE_CALL ||
+                    sAttr.type == PAL_STREAM_VOIP_RX) {
+                    PAL_DBG(LOG_TAG, "handset ckv: SP_Profile Bypass");
+                    ckv.push_back(std::make_pair(SP_PROFILE, SP_PROFILE_BYPASS));
                 }
                 break;
             }

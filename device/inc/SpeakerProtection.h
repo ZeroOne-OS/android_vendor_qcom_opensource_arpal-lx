@@ -201,6 +201,8 @@ public:
     int32_t getCalibrationData(void **param);
     int32_t getFTMParameter(void **param);
     void disconnectFeandBe(std::vector<int> pcmDevIds, std::string backEndName);
+    void loadSiaCalData();
+    void setSiaRdcValue(int pcmDevId);
 
 };
 

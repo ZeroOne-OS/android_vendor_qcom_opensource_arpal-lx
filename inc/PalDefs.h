@@ -275,6 +275,9 @@ typedef enum {
     PAL_SP_MODE_V_VALIDATION,
 } pal_spkr_prot_mode;
 
+/* Xiaomi OEM SpeakerProtection param: apply SIA91xx Rdc calibration (0x1800ea03) */
+#define PAL_PARAM_ID_SIA_RDC 0xff000101
+
 /* Payload For ID: PAL_PARAM_ID_SP_MODE
  * Description   : Values for Speaker protection modes
  */

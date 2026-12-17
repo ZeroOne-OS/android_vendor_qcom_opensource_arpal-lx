@@ -1159,6 +1159,12 @@ int SessionAlsaVoice::start(Stream * s)
         goto err_pcm_open;
     }
 
+    if (rxDevice && rxDevice->getSndDeviceId() == PAL_DEVICE_OUT_SPEAKER &&
+        !pcmDevRxIds.empty()) {
+        int pcmId = pcmDevRxIds.at(0);
+        rxDevice->setParameter(PAL_PARAM_ID_SIA_RDC, &pcmId);
+    }
+
     /* set slot_mask as TKV to configure MUX module */
     status = setTaggedSlotMask(s);
     if (status != 0) {

@@ -1745,6 +1745,18 @@ int SessionAlsaCompress::start(Stream * s)
     setInitialVolume();
     //Setting the device orientation during stream open
     if (PAL_DEVICE_OUT_SPEAKER == dAttr.id) {
+        if (!compressDevIds.empty()) {
+            std::vector<std::shared_ptr<Device>> spkDevices;
+            if (s->getAssociatedDevices(spkDevices) == 0) {
+                int pcmId = compressDevIds.at(0);
+                for (auto &dev : spkDevices) {
+                    if (dev && dev->getSndDeviceId() == PAL_DEVICE_OUT_SPEAKER) {
+                        dev->setParameter(PAL_PARAM_ID_SIA_RDC, &pcmId);
+                        break;
+                    }
+                }
+            }
+        }
         PAL_DBG(LOG_TAG,"set device orientation %d", rm->mOrientation);
         if (!strcmp(dAttr.custom_config.custom_key, "mspp")) {
             s->setOrientation(rm->mOrientation);

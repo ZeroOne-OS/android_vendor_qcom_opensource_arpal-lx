@@ -71,6 +71,8 @@
 #include "kvh2xml.h"
 #include <agm/agm_api.h>
 #include <cutils/properties.h>
+#include <cstdio>
+#include <cstring>
 
 #include<fstream>
 #include<sstream>
@@ -156,6 +158,127 @@ static bool useAcdbSpConfig()
     static const bool acdbOnly =
             property_get_bool("ro.vendor.audio.spkr_prot.acdb_config", false);
     return acdbOnly;
+}
+
+/*
+ * Xiaomi kernels report the probed smart amp at /sys/kernel/smartpa/smartpa_type.
+ * Units with SIA91xx (sia9187) amps need SIA-specific VI continuation and R0/Rdc
+ * calibration parameter delivery (0x1800ea03) like stock libar-pal.so.
+ */
+static bool isSiaSmartPa()
+{
+    static const bool isSia = []() {
+        char type[32] = {0};
+        FILE *fp = fopen("/sys/kernel/smartpa/smartpa_type", "r");
+        if (!fp)
+            return false;
+        if (!fgets(type, sizeof(type), fp))
+            type[0] = '\0';
+        fclose(fp);
+        type[strcspn(type, "\r\n")] = '\0';
+        PAL_INFO(LOG_TAG, "smartpa_type: %s", type);
+        return strcmp(type, "sia91xx") == 0;
+    }();
+    return isSia;
+}
+
+static constexpr const char *SIA_CAL_PATH = "/mnt/vendor/persist/audio/sia_calr.bin";
+static constexpr size_t SIA_CAL_FILE_SIZE = 0x108;
+static constexpr size_t SIA_CAL_HEADER_SIZE = 0x0C;
+static constexpr size_t SIA_CAL_ENTRY_STRIDE = 0x14;
+static constexpr uint32_t SIA_DEFAULT_R0_CH0 = 7000; /* 0x1b58 */
+static constexpr uint32_t SIA_DEFAULT_R0_CH1 = 6000; /* 0x1770 */
+
+static uint8_t sSiaCalData[SIA_CAL_FILE_SIZE] = {0};
+static std::once_flag sSiaCalOnce;
+
+void SpeakerProtection::loadSiaCalData()
+{
+    std::call_once(sSiaCalOnce, []() {
+        memset(sSiaCalData, 0, sizeof(sSiaCalData));
+        FILE *fp = fopen(SIA_CAL_PATH, "rb");
+        bool valid = false;
+        if (fp) {
+            size_t n = fread(sSiaCalData, sizeof(sSiaCalData), 1, fp);
+            fclose(fp);
+            if (n == 1) {
+                uint32_t calState = 0;
+                memcpy(&calState, sSiaCalData + 0x08, sizeof(calState));
+                if (calState == 1) {
+                    uint32_t r0Ch0 = 0;
+                    memcpy(&r0Ch0, sSiaCalData + SIA_CAL_HEADER_SIZE, sizeof(r0Ch0));
+                    PAL_INFO(LOG_TAG, "SIA cal file loaded from %s (r0[0]=%u)",
+                             SIA_CAL_PATH, r0Ch0);
+                    valid = true;
+                }
+            }
+        }
+        if (!valid) {
+            PAL_INFO(LOG_TAG, "SIA cal file absent/uncalibrated, using default r0");
+            uint32_t r0Ch0 = SIA_DEFAULT_R0_CH0;
+            uint32_t r0Ch1 = SIA_DEFAULT_R0_CH1;
+            memcpy(sSiaCalData + SIA_CAL_HEADER_SIZE, &r0Ch0, sizeof(r0Ch0));
+            memcpy(sSiaCalData + SIA_CAL_HEADER_SIZE + SIA_CAL_ENTRY_STRIDE,
+                   &r0Ch1, sizeof(r0Ch1));
+        }
+    });
+}
+
+void SpeakerProtection::setSiaRdcValue(int pcmDevId)
+{
+    static constexpr uint8_t kSiaChIds[5] = {0, 1, 0, 1, 0};
+    static constexpr uint32_t kSiaParamIds[5] = {
+        0x1800ea03, 0x1800ea03, 0x1800ea0a, 0x1800ea0a, 0x1800ea0b
+    };
+
+    if (!useAcdbSpConfig() || !isSiaSmartPa() || !virtMixer || !rm)
+        return;
+
+    loadSiaCalData();
+
+    std::string backEndName;
+    rm->getBackendName(PAL_DEVICE_OUT_SPEAKER, backEndName);
+    if (backEndName.empty())
+        return;
+
+    uint32_t miid = 0;
+    int ret = SessionAlsaUtils::getModuleInstanceId(virtMixer, pcmDevId,
+                    backEndName.c_str(), MODULE_SP, &miid);
+    if (ret != 0 || miid == 0) {
+        PAL_DBG(LOG_TAG, "setSiaRdcValue: MODULE_SP lookup failed (%d)", ret);
+        return;
+    }
+
+    int chCount = numberOfChannels > 0 ? numberOfChannels : 2;
+    if (chCount > 5)
+        chCount = 5;
+
+    for (int ch = 0; ch < chCount; ch++) {
+        uint8_t payload[0x50] = {0};
+        uint32_t paramId = kSiaParamIds[ch];
+        uint32_t paramSize = 0x40;
+        uint16_t dataLen = 0x3c;
+        uint32_t paramType = 4;
+
+        memcpy(payload + 0x00, &miid, sizeof(miid));
+        memcpy(payload + 0x04, &paramId, sizeof(paramId));
+        memcpy(payload + 0x08, &paramSize, sizeof(paramSize));
+        payload[0x10] = kSiaChIds[ch];
+        payload[0x11] = 0x2f;
+        memcpy(payload + 0x12, &dataLen, sizeof(dataLen));
+        memcpy(payload + 0x14, &paramType, sizeof(paramType));
+        memcpy(payload + 0x18,
+               sSiaCalData + SIA_CAL_HEADER_SIZE + ch * SIA_CAL_ENTRY_STRIDE,
+               16);
+
+        ret = SessionAlsaUtils::setMixerParameter(virtMixer, pcmDevId,
+                                                  payload, sizeof(payload));
+        uint32_t r0 = 0;
+        memcpy(&r0, sSiaCalData + SIA_CAL_HEADER_SIZE + ch * SIA_CAL_ENTRY_STRIDE,
+               sizeof(r0));
+        PAL_DBG(LOG_TAG, "setSiaRdcValue: ch=%d r0=%u miid=0x%x status=%d",
+                ch, r0, miid, ret);
+    }
 }
 
 std::string getDefaultSpkrTempCtrl(uint8_t spkr_pos)
@@ -1307,6 +1430,8 @@ SpeakerProtection::SpeakerProtection(struct pal_device *device,
     }
     else if (useAcdbSpConfig()) {
         PAL_DBG(LOG_TAG, "SP config comes from ACDB, skip calibration");
+        if (isSiaSmartPa())
+            loadSiaCalData();
     }
     else {
         PAL_DBG(LOG_TAG, "Calibration Not done");
@@ -1712,14 +1837,26 @@ int SpeakerProtection::viTxSetupThreadLoop()
     ret = SessionAlsaUtils::getModuleInstanceId(virtMixer, pcmDevIdTx.at(0),
                     backEndName.c_str(), MODULE_VI, &miid);
     if (ret != 0) {
-        PAL_ERR(LOG_TAG, "Failed to get tag info %x, status = %d", MODULE_VI,
-                                                        ret);
-        goto free_fe;
+        if (useAcdbSpConfig() && isSiaSmartPa()) {
+            /*
+             * SIA91xx ACDB graphs use SIA's own VI module rather than Qualcomm's
+             * MODULE_VI tag; stock PAL still opens and starts txPcm for VI feedback.
+             */
+            PAL_INFO(LOG_TAG,
+                     "No MODULE_VI tag (0x%x) on sia91xx, continuing with ACDB VI config",
+                     MODULE_VI);
+            ret = 0;
+        } else {
+            PAL_ERR(LOG_TAG, "Failed to get tag info %x, status = %d", MODULE_VI,
+                                                            ret);
+            goto free_fe;
+        }
     }
 
     viCustomPayloadSize = 0;
     viCustomPayload = NULL;
 
+    if (!useAcdbSpConfig()) {
     builder->payloadSPConfig(&payload, &payloadSize, miid,
                             PARAM_ID_SP_VI_OP_MODE_CFG, (void*)&modeConfg);
     if (payloadSize) {
@@ -1863,13 +2000,14 @@ int SpeakerProtection::viTxSetupThreadLoop()
     }
 
     // Setting the values for VI module
-    if (customPayloadSize && !useAcdbSpConfig()) {
+    if (customPayloadSize) {
         ret = SessionAlsaUtils::setDeviceCustomPayload(rm, backEndName,
                         viCustomPayload, viCustomPayloadSize);
         if (ret) {
             PAL_ERR(LOG_TAG, "Unable to set custom param for mode");
             goto free_fe;
         }
+    }
     }
 
     txPcm = pcm_open(rm->getVirtualSndCard(), pcmDevIdTx.at(0), flags, &config);
@@ -2593,9 +2731,10 @@ int SpeakerProtection::stop()
 int32_t SpeakerProtection::setParameter(uint32_t param_id, void *param)
 {
     PAL_DBG(LOG_TAG, "Inside Speaker Protection Set parameters");
-    (void ) param;
     if (param_id == PAL_SP_MODE_DYNAMIC_CAL)
         speakerProtectionDynamicCal();
+    else if (param_id == PAL_PARAM_ID_SIA_RDC && param != nullptr)
+        setSiaRdcValue(*(static_cast<int *>(param)));
     return 0;
 }
 
