@@ -163,23 +163,36 @@ static bool useAcdbSpConfig()
 /*
  * Xiaomi kernels report the probed smart amp at /sys/kernel/smartpa/smartpa_type.
  * Units with SIA91xx (sia9187) amps need SIA-specific VI continuation and R0/Rdc
- * calibration parameter delivery (0x1800ea03) like stock libar-pal.so.
+ * calibration parameter delivery (0x1800ea03) like stock libar-pal.so. Both
+ * aw882xx and sia91xx also keep stereo VI feedback even when speaker-mono-2 is
+ * active for voice/VoIP calls.
  */
-static bool isSiaSmartPa()
+static const std::string& getSmartPaType()
 {
-    static const bool isSia = []() {
-        char type[32] = {0};
+    static const std::string type = []() {
+        char buf[32] = {0};
         FILE *fp = fopen("/sys/kernel/smartpa/smartpa_type", "r");
         if (!fp)
-            return false;
-        if (!fgets(type, sizeof(type), fp))
-            type[0] = '\0';
+            return std::string();
+        if (!fgets(buf, sizeof(buf), fp))
+            buf[0] = '\0';
         fclose(fp);
-        type[strcspn(type, "\r\n")] = '\0';
-        PAL_INFO(LOG_TAG, "smartpa_type: %s", type);
-        return strcmp(type, "sia91xx") == 0;
+        buf[strcspn(buf, "\r\n")] = '\0';
+        PAL_INFO(LOG_TAG, "smartpa_type: %s", buf);
+        return std::string(buf);
     }();
-    return isSia;
+    return type;
+}
+
+static bool isSiaSmartPa()
+{
+    return getSmartPaType() == "sia91xx";
+}
+
+static bool isStereoViSmartPa()
+{
+    const std::string &type = getSmartPaType();
+    return type == "sia91xx" || type == "aw882xx";
 }
 
 static constexpr const char *SIA_CAL_PATH = "/mnt/vendor/persist/audio/sia_calr.bin";
@@ -241,12 +254,15 @@ void SpeakerProtection::setSiaRdcValue(int pcmDevId)
     if (backEndName.empty())
         return;
 
-    uint32_t miid = 0;
-    int ret = SessionAlsaUtils::getModuleInstanceId(virtMixer, pcmDevId,
-                    backEndName.c_str(), MODULE_SP, &miid);
-    if (ret != 0 || miid == 0) {
-        PAL_DBG(LOG_TAG, "setSiaRdcValue: MODULE_SP lookup failed (%d)", ret);
-        return;
+    uint32_t miid = spMiid;
+    if (miid == 0) {
+        int ret = SessionAlsaUtils::getModuleInstanceId(virtMixer, pcmDevId,
+                        backEndName.c_str(), MODULE_SP, &miid);
+        if (ret != 0 || miid == 0) {
+            PAL_ERR(LOG_TAG, "setSiaRdcValue: MODULE_SP lookup failed (%d)", ret);
+            return;
+        }
+        spMiid = miid;
     }
 
     int chCount = numberOfChannels > 0 ? numberOfChannels : 2;
@@ -271,13 +287,13 @@ void SpeakerProtection::setSiaRdcValue(int pcmDevId)
                sSiaCalData + SIA_CAL_HEADER_SIZE + ch * SIA_CAL_ENTRY_STRIDE,
                16);
 
-        ret = SessionAlsaUtils::setMixerParameter(virtMixer, pcmDevId,
-                                                  payload, sizeof(payload));
+        int ret = SessionAlsaUtils::setMixerParameter(virtMixer, pcmDevId,
+                                                      payload, sizeof(payload));
         uint32_t r0 = 0;
         memcpy(&r0, sSiaCalData + SIA_CAL_HEADER_SIZE + ch * SIA_CAL_ENTRY_STRIDE,
                sizeof(r0));
-        PAL_DBG(LOG_TAG, "setSiaRdcValue: ch=%d r0=%u miid=0x%x status=%d",
-                ch, r0, miid, ret);
+        PAL_INFO(LOG_TAG, "setSiaRdcValue: ch=%d r0=%u miid=0x%x status=%d",
+                 ch, r0, miid, ret);
     }
 }
 
@@ -1697,7 +1713,8 @@ int SpeakerProtection::viTxSetupThreadLoop()
     dev = Device::getInstance(&mDeviceAttr, rm);
     dev->getCurrentSndDevName(mSndDeviceName_SP);
 
-    if (mDeviceAttr.id == PAL_DEVICE_OUT_SPEAKER && strstr(mSndDeviceName_SP, "mono"))
+    if (mDeviceAttr.id == PAL_DEVICE_OUT_SPEAKER && !isStereoViSmartPa() &&
+        strstr(mSndDeviceName_SP, "mono"))
         rm->getDeviceInfo(PAL_DEVICE_IN_VI_FEEDBACK, PAL_STREAM_VOICE_CALL, "", &vi_device);
     else if (mDeviceAttr.id == PAL_DEVICE_OUT_SPEAKER)
         rm->getDeviceInfo(PAL_DEVICE_IN_VI_FEEDBACK, PAL_STREAM_PROXY, "", &vi_device);
@@ -2168,7 +2185,8 @@ int32_t SpeakerProtection::spkrProtProcessingMode(bool flag)
     dev = Device::getInstance(&mDeviceAttr, rm);
     dev->getCurrentSndDevName(mSndDeviceName_SP);
 
-    if (mDeviceAttr.id == PAL_DEVICE_OUT_SPEAKER && strstr(mSndDeviceName_SP, "mono"))
+    if (mDeviceAttr.id == PAL_DEVICE_OUT_SPEAKER && !isStereoViSmartPa() &&
+        strstr(mSndDeviceName_SP, "mono"))
         rm->getDeviceInfo(PAL_DEVICE_IN_VI_FEEDBACK, PAL_STREAM_VOICE_CALL, "", &vi_device);
     else if (mDeviceAttr.id == PAL_DEVICE_OUT_SPEAKER)
         rm->getDeviceInfo(PAL_DEVICE_IN_VI_FEEDBACK, PAL_STREAM_PROXY, "", &vi_device);
@@ -2249,6 +2267,7 @@ int32_t SpeakerProtection::spkrProtProcessingMode(bool flag)
             PAL_ERR(LOG_TAG, "Failed to get tag info %x, status = %d", MODULE_SP, ret);
             goto exit;
         }
+        spMiid = miid;
 
         // Set the operation mode for SP module
         PAL_DBG(LOG_TAG, "Operation mode for SP %d",
@@ -2514,6 +2533,7 @@ cps_dev_setup:
             // R0T0 already set, we don't need to process the request.
             goto exit;
         }
+        spMiid = 0;
         spkrProtSetSpkrStatus(flag);
         // Speaker not in use anymore. Stop the processing mode
         PAL_DBG(LOG_TAG, "Closing VI path");
@@ -2648,8 +2668,9 @@ void SpeakerProtection::updateSPcustomPayload()
 
     spModeConfg.operation_mode = NORMAL_MODE;
     payloadSize = 0;
-    builder->payloadSPConfig(&payload, &payloadSize, miid,
-                    PARAM_ID_SP_OP_MODE,(void *)&spModeConfg);
+    if (!useAcdbSpConfig())
+        builder->payloadSPConfig(&payload, &payloadSize, miid,
+                        PARAM_ID_SP_OP_MODE,(void *)&spModeConfg);
     if (payloadSize) {
         ret = updateCustomPayload(payload, payloadSize);
         free(payload);

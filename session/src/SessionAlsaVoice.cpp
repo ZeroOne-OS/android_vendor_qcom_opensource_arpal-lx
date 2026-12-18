@@ -95,7 +95,8 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define percent_to_index(val, min, max) \
             ((val) * ((max) - (min)) * 0.01 + (min) + .5)
 
-#define NUM_OF_CAL_KEYS 3
+#define NUM_OF_CAL_KEYS 4
+#define VCPM_CAL_KEY_ID_MICALL_SWITCH 0x0800116D
 #define MAX_RETRY 1
 #define POP_SUPPRESSOR_RAMP_DELAY (1*1000)
 
@@ -1996,6 +1997,10 @@ int SessionAlsaVoice::payloadCalKeys(Stream * s, uint8_t **payload, size_t *size
      /*cal key for BWE/HD_VOICE*/
     cal_key_pair[2].cal_key_id = VCPM_CAL_KEY_ID_BWE;
     cal_key_pair[2].value = hd_voice;
+
+    /*cal key for Xiaomi Micall switch (off by default, matching stock PAL)*/
+    cal_key_pair[3].cal_key_id = VCPM_CAL_KEY_ID_MICALL_SWITCH;
+    cal_key_pair[3].value = 0;
 
     vol_pl = (uint8_t*)payloadInfo + sizeof(apm_module_param_data_t);
     ar_mem_cpy(vol_pl, sizeof(vcpm_param_cal_keys_payload_t),

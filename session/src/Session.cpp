@@ -83,6 +83,14 @@
 #include <sys/stat.h>
 #include <sys/klog.h>        /* Definition of SYSLOG_* constants */
 #include <time.h>
+#include <cutils/properties.h>
+
+static bool useAcdbSpConfig()
+{
+    static const bool acdbOnly =
+            property_get_bool("ro.vendor.audio.spkr_prot.acdb_config", false);
+    return acdbOnly;
+}
 
 #ifndef DUMP_OUT_PATH
 #define DUMP_OUT_PATH "/data/vendor/audio/"
@@ -1038,6 +1046,36 @@ int Session::configureMFC(const std::shared_ptr<ResourceManager>& rm, struct pal
     } else if (rm->isDeviceMuxConfigEnabled && (dAttr.id == PAL_DEVICE_OUT_SPEAKER ||
               dAttr.id == PAL_DEVICE_OUT_HANDSET)) {
         setSlotMask(rm, sAttr, dAttr, pcmDevIds);
+    }
+
+    if (!rm->activeGroupDevConfig && useAcdbSpConfig() &&
+        sAttr.type == PAL_STREAM_VOICE_CALL &&
+        (dAttr.id == PAL_DEVICE_OUT_HANDSET || dAttr.id == PAL_DEVICE_OUT_SPEAKER)) {
+        status = SessionAlsaUtils::getModuleInstanceId(mixer, pcmDevIds.at(0), intf,
+                                                       TAG_DEVICE_PP_MFC, &miid);
+        if (status == 0) {
+            PAL_DBG(LOG_TAG, "voice devicePP MFC miid : %x id = %d, data %s, dev id = %d\n",
+                    miid, pcmDevIds.at(0), intf, dAttr.id);
+            mfcData.bitWidth = 16;
+            mfcData.sampleRate = 16000;
+            mfcData.numChannel = dAttr.config.ch_info.channels;
+            mfcData.ch_info = nullptr;
+            builder->payloadMFCConfig((uint8_t**)&payload, &payloadSize, miid, &mfcData);
+            if (!payloadSize) {
+                PAL_ERR(LOG_TAG, "payloadMFCConfig failed\n");
+                status = -EINVAL;
+                goto exit;
+            }
+            status = updateCustomPayload(payload, payloadSize);
+            freeCustomPayload(&payload, &payloadSize);
+            if (0 != status) {
+                PAL_ERR(LOG_TAG, "updateCustomPayload Failed\n");
+                goto exit;
+            }
+            setSlotMask(rm, sAttr, dAttr, pcmDevIds);
+        } else {
+            status = 0;
+        }
     }
 
     /* Prepare stream MFC payload */

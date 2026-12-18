@@ -42,6 +42,14 @@
 #include "Device.h"
 #include <unistd.h>
 #include <chrono>
+#include <cutils/properties.h>
+
+static bool stopSmartPaBeforeSession()
+{
+    static const bool enabled =
+            property_get_bool("ro.vendor.audio.spkr_prot.acdb_config", false);
+    return enabled;
+}
 
 StreamPCM::StreamPCM(const struct pal_stream_attributes *sattr, struct pal_device *dattr,
                     const uint32_t no_of_devices, const struct modifier_kv *modifiers,
@@ -821,6 +829,18 @@ int32_t StreamPCM::stop()
                         mDevices.size());
 
             rm->lockGraph();
+            if (stopSmartPaBeforeSession() && !isMMap) {
+                for (int32_t i = 0; i < mDevices.size(); i++) {
+                    int devId = mDevices[i]->getSndDeviceId();
+                    if (devId == PAL_DEVICE_OUT_SPEAKER || devId == PAL_DEVICE_OUT_HANDSET) {
+                        PAL_DBG(LOG_TAG, "stop Speaker/Handset device before session stop");
+                        status = mDevices[i]->stop();
+                        if (0 != status) {
+                            PAL_ERR(LOG_TAG, "Rx device stop failed with status %d", status);
+                        }
+                    }
+                }
+            }
             status = session->stop(this);
             if (0 != status) {
                 PAL_ERR(LOG_TAG, "Rx session stop failed with status %d", status);
@@ -828,8 +848,13 @@ int32_t StreamPCM::stop()
             PAL_VERBOSE(LOG_TAG, "session stop successful");
 
             for (int32_t i=0; i < mDevices.size(); i++) {
-                if ((rm->isBtDevice((pal_device_id_t) mDevices[i]->getSndDeviceId())||
-                     (mDevices[i]->getSndDeviceId() == PAL_DEVICE_OUT_SPEAKER)) && isMMap) {
+                int devId = mDevices[i]->getSndDeviceId();
+                if (stopSmartPaBeforeSession() && !isMMap &&
+                    (devId == PAL_DEVICE_OUT_SPEAKER || devId == PAL_DEVICE_OUT_HANDSET)) {
+                    continue;
+                }
+                if ((rm->isBtDevice((pal_device_id_t) devId)||
+                     (devId == PAL_DEVICE_OUT_SPEAKER)) && isMMap) {
                     PAL_DBG(LOG_TAG, "skip BT A2DP/BLE/Speaker device stop, to be done in close/disconnect");
                     status = 0;
                     continue;

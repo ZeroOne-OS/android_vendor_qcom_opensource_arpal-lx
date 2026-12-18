@@ -157,6 +157,7 @@ protected :
     static struct pal_device_info cps_device;
     void *viCustomPayload;
     size_t viCustomPayloadSize;
+    uint32_t spMiid = 0;
 
 private :
 

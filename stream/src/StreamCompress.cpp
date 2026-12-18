@@ -41,7 +41,15 @@
 #include "Device.h"
 #include <unistd.h>
 #include <chrono>
+#include <cutils/properties.h>
 #include "ResourceManager.h"
+
+static bool stopSmartPaBeforeSession()
+{
+    static const bool enabled =
+            property_get_bool("ro.vendor.audio.spkr_prot.acdb_config", false);
+    return enabled;
+}
 
 #define COMPRESS_OFFLOAD_FRAGMENT_SIZE (32 * 1024)
 #define COMPRESS_OFFLOAD_NUM_FRAGMENTS 4
@@ -367,6 +375,18 @@ int32_t StreamCompress::stop()
             PAL_VERBOSE(LOG_TAG,"In PAL_AUDIO_OUTPUT case, device count - %zu", mDevices.size());
 
             rm->lockGraph();
+            if (stopSmartPaBeforeSession()) {
+                for (int32_t i = 0; i < mDevices.size(); i++) {
+                    int devId = mDevices[i]->getSndDeviceId();
+                    if (devId == PAL_DEVICE_OUT_SPEAKER || devId == PAL_DEVICE_OUT_HANDSET) {
+                        PAL_DBG(LOG_TAG, "stop Speaker/Handset device before session stop");
+                        status = mDevices[i]->stop();
+                        if (0 != status) {
+                            PAL_ERR(LOG_TAG, "Rx device stop failed with status %d", status);
+                        }
+                    }
+                }
+            }
             status = session->stop(this);
             if (0 != status) {
                 PAL_ERR(LOG_TAG,"Rx session stop failed with status %d",status);
@@ -374,8 +394,13 @@ int32_t StreamCompress::stop()
             PAL_VERBOSE(LOG_TAG,"session stop successful");
 
             for (int32_t i = 0; i < mDevices.size(); i++) {
+                int devId = mDevices[i]->getSndDeviceId();
+                if (stopSmartPaBeforeSession() &&
+                    (devId == PAL_DEVICE_OUT_SPEAKER || devId == PAL_DEVICE_OUT_HANDSET)) {
+                    continue;
+                }
                 PAL_ERR(LOG_TAG, "device %d name %s, going to stop",
-                    mDevices[i]->getSndDeviceId(), mDevices[i]->getPALDeviceName().c_str());
+                    devId, mDevices[i]->getPALDeviceName().c_str());
 
                 status = mDevices[i]->stop();
                 if (0 != status) {
