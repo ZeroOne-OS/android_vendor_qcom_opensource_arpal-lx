@@ -1048,13 +1048,16 @@ int Session::configureMFC(const std::shared_ptr<ResourceManager>& rm, struct pal
         setSlotMask(rm, sAttr, dAttr, pcmDevIds);
     }
 
-    if (!rm->activeGroupDevConfig && useAcdbSpConfig() &&
-        sAttr.type == PAL_STREAM_VOICE_CALL &&
+    /*
+     * The stock onyx PAL runs the VoIP Rx devicePP (MBDRC and volume) at 16 kHz / 16 bit on the
+     * handset and the speaker. It sends this after the group config above, so it overrides it.
+     */
+    if (useAcdbSpConfig() && sAttr.type == PAL_STREAM_VOIP_RX &&
         (dAttr.id == PAL_DEVICE_OUT_HANDSET || dAttr.id == PAL_DEVICE_OUT_SPEAKER)) {
         status = SessionAlsaUtils::getModuleInstanceId(mixer, pcmDevIds.at(0), intf,
                                                        TAG_DEVICE_PP_MFC, &miid);
         if (status == 0) {
-            PAL_DBG(LOG_TAG, "voice devicePP MFC miid : %x id = %d, data %s, dev id = %d\n",
+            PAL_DBG(LOG_TAG, "VoIP devicePP MFC miid : %x id = %d, data %s, dev id = %d\n",
                     miid, pcmDevIds.at(0), intf, dAttr.id);
             mfcData.bitWidth = 16;
             mfcData.sampleRate = 16000;
