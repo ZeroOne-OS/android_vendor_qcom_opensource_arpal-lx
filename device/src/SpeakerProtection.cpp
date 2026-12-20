@@ -213,19 +213,33 @@ void SpeakerProtection::loadSiaCalData()
         FILE *fp = fopen(SIA_CAL_PATH, "rb");
         bool valid = false;
         if (fp) {
-            size_t n = fread(sSiaCalData, sizeof(sSiaCalData), 1, fp);
+            /*
+             * Factory files are shorter than the buffer (136 bytes on CN
+             * units: header + 6 entries). Stock reads up to 0x108 bytes and
+             * ignores the count, so accept a short file that holds the header
+             * and the two speaker entries; the rest stays zero.
+             */
+            size_t n = fread(sSiaCalData, 1, sizeof(sSiaCalData), fp);
             fclose(fp);
-            if (n == 1) {
+            if (n >= SIA_CAL_HEADER_SIZE + 2 * SIA_CAL_ENTRY_STRIDE) {
                 uint32_t calState = 0;
                 memcpy(&calState, sSiaCalData + 0x08, sizeof(calState));
                 if (calState == 1) {
-                    uint32_t r0Ch0 = 0;
+                    uint32_t r0Ch0 = 0, r0Ch1 = 0;
                     memcpy(&r0Ch0, sSiaCalData + SIA_CAL_HEADER_SIZE, sizeof(r0Ch0));
-                    PAL_INFO(LOG_TAG, "SIA cal file loaded from %s (r0[0]=%u)",
-                             SIA_CAL_PATH, r0Ch0);
+                    memcpy(&r0Ch1, sSiaCalData + SIA_CAL_HEADER_SIZE + SIA_CAL_ENTRY_STRIDE,
+                           sizeof(r0Ch1));
+                    PAL_INFO(LOG_TAG, "SIA cal file loaded from %s (%zu bytes, r0 %u/%u)",
+                             SIA_CAL_PATH, n, r0Ch0, r0Ch1);
                     valid = true;
+                } else {
+                    PAL_INFO(LOG_TAG, "SIA cal state %u in %s", calState, SIA_CAL_PATH);
                 }
+            } else {
+                PAL_ERR(LOG_TAG, "SIA cal file %s too short (%zu bytes)", SIA_CAL_PATH, n);
             }
+            if (!valid)
+                memset(sSiaCalData, 0, sizeof(sSiaCalData));
         }
         if (!valid) {
             PAL_INFO(LOG_TAG, "SIA cal file absent/uncalibrated, using default r0");
