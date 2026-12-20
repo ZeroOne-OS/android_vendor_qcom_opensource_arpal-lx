@@ -71,6 +71,7 @@
 #include "Device.h"
 #include "Speaker.h"
 #include "SpeakerProtection.h"
+#include "SiaMonitor.h"
 #include "Headphone.h"
 #include "USBAudio.h"
 #include "SpeakerMic.h"
@@ -637,6 +638,8 @@ int Device::start_l()
         }
     }
     deviceStartStopCount++;
+    if (this->deviceAttr.id == PAL_DEVICE_OUT_SPEAKER)
+        SiaMonitor::onSpeakerStart();
 exit :
     PAL_DBG(LOG_TAG, "Exit, status %d startStopCount %d", status, deviceStartStopCount);
     return status;
@@ -662,6 +665,8 @@ int Device::stop_l()
 
     if (deviceStartStopCount > 0) {
         --deviceStartStopCount;
+        if (this->deviceAttr.id == PAL_DEVICE_OUT_SPEAKER)
+            SiaMonitor::onSpeakerStop();
     }
     PAL_DBG(LOG_TAG, "Exit, startStopCount %d", deviceStartStopCount);
 

@@ -82,6 +82,7 @@ pal_sources = ./stream/src/Stream.cpp \
               ./device/src/UltrasoundDevice.cpp \
               ./device/src/RTProxy.cpp \
               ./device/src/SpeakerProtection.cpp \
+              ./device/src/SiaMonitor.cpp \
               ./session/src/Session.cpp \
               ./session/src/PayloadBuilder.cpp \
               ./session/src/SessionAlsaUtils.cpp \
@@ -178,6 +179,7 @@ pal_sources = ${top_srcdir}/stream/src/Stream.cpp \
               ${top_srcdir}/device/src/UltrasoundDevice.cpp \
               ${top_srcdir}/device/src/RTProxy.cpp \
               ${top_srcdir}/device/src/SpeakerProtection.cpp \
+              ${top_srcdir}/device/src/SiaMonitor.cpp \
               ${top_srcdir}/device/src/USBAudio.cpp \
               ${top_srcdir}/device/src/ExtEC.cpp \
               ${top_srcdir}/session/src/Session.cpp \

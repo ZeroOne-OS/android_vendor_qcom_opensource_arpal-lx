@@ -66,6 +66,7 @@ cc_library_shared {
         "device/src/HeadsetMic.cpp",
         "device/src/HeadsetVaMic.cpp",
         "device/src/RTProxy.cpp",
+        "device/src/SiaMonitor.cpp",
         "device/src/Speaker.cpp",
         "device/src/SpeakerMic.cpp",
         "device/src/SpeakerProtection.cpp",

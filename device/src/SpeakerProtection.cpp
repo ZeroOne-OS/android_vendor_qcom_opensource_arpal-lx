@@ -65,6 +65,7 @@
 
 
 #include "SpeakerProtection.h"
+#include "SiaMonitor.h"
 #include "PalAudioRoute.h"
 #include "ResourceManager.h"
 #include "SessionAlsaUtils.h"
@@ -2754,8 +2755,11 @@ int32_t SpeakerProtection::setParameter(uint32_t param_id, void *param)
     PAL_DBG(LOG_TAG, "Inside Speaker Protection Set parameters");
     if (param_id == PAL_SP_MODE_DYNAMIC_CAL)
         speakerProtectionDynamicCal();
-    else if (param_id == PAL_PARAM_ID_SIA_RDC && param != nullptr)
+    else if (param_id == PAL_PARAM_ID_SIA_RDC && param != nullptr) {
         setSiaRdcValue(*(static_cast<int *>(param)));
+        /* The speaker graph is running: let the SIA monitor send its parameters now. */
+        SiaMonitor::onSpeakerSessionStarted();
+    }
     return 0;
 }
 
