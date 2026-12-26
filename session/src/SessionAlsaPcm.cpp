@@ -3225,7 +3225,14 @@ int SessionAlsaPcm::setParameters(Stream *streamHandle, int tagId, uint32_t para
                 goto exit;
             }
 
-            if (vdata->no_of_volpair > 1 && sAttr.out_media_config.ch_info.channels > 1) {
+            /*
+             * The volume module of the VoIP Rx graphs comes after the devicePP MFC, which turns a
+             * stereo stream into a single centre channel for the earpiece. Gains for left and right
+             * do nothing there, so VoIP uses the master gain, which counts for every channel. The
+             * stock HAL opens VoIP streams in the format of the app and gets there the same way.
+             */
+            if (vdata->no_of_volpair > 1 && sAttr.out_media_config.ch_info.channels > 1 &&
+                sAttr.type != PAL_STREAM_VOIP_RX) {
                 builder->payloadMultichVolumeConfig(&paramData, &paramSize, miid, vdata);
             } else {
                 builder->payloadVolumeConfig(&paramData, &paramSize, miid, vdata);
